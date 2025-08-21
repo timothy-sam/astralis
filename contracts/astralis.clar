@@ -283,3 +283,98 @@
     (ok true)
   )
 )
+
+;; EMERGENCY CONTROLS
+
+(define-public (pause-contract)
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (var-set contract-paused true)
+    (ok true)
+  )
+)
+
+(define-public (resume-contract)
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (var-set contract-paused false)
+    (ok true)
+  )
+)
+
+;; READ-ONLY QUERIES
+(define-read-only (get-contract-owner)
+  (ok CONTRACT-OWNER)
+)
+(define-read-only (get-stx-pool)
+  (ok (var-get stx-pool))
+)
+(define-read-only (get-proposal-count)
+  (ok (var-get proposal-count))
+)
+
+;; PRIVATE HELPERS
+
+;; Tier classification
+(define-private (get-tier-info (stake-amount uint))
+  (if (>= stake-amount u10000000)
+    {
+      tier-level: u3,
+      reward-multiplier: u200,
+    }
+    (if (>= stake-amount u5000000)
+      {
+        tier-level: u2,
+        reward-multiplier: u150,
+      }
+      {
+        tier-level: u1,
+        reward-multiplier: u100,
+      }
+    )
+  )
+)
+
+;; Time-lock multiplier
+(define-private (calculate-lock-multiplier (lock-period uint))
+  (if (>= lock-period u8640)
+    u150
+    (if (>= lock-period u4320)
+      u125
+      u100
+    )
+  )
+)
+
+;; Reward computation
+(define-private (calculate-rewards
+    (user principal)
+    (blocks uint)
+  )
+  (let (
+      (staking-position (unwrap! (map-get? StakingPositions user) u0))
+      (user-position (unwrap! (map-get? UserPositions user) u0))
+      (stake-amount (get amount staking-position))
+      (base-rate (var-get base-reward-rate))
+      (multiplier (get rewards-multiplier user-position))
+    )
+    (/ (* (* (* stake-amount base-rate) multiplier) blocks) u14400000)
+  )
+)
+
+;; Validators
+(define-private (is-valid-description (desc (string-utf8 256)))
+  (and (>= (len desc) u10) (<= (len desc) u256))
+)
+
+(define-private (is-valid-lock-period (lock-period uint))
+  (or
+    (is-eq lock-period u0)
+    (is-eq lock-period u4320)
+    (is-eq lock-period u8640)
+  )
+)
+
+(define-private (is-valid-voting-period (period uint))
+  (and (>= period u100) (<= period u2880))
+)
